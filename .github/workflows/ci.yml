@@ -29,6 +29,9 @@ jobs:
       - name: Start the stack with a synthetic model fixture
         run: |
           uv run --locked python -B -m tests.fixture_release artifacts/releases/ci-smoke --serving-config "$SERVING_CONFIG"
+          # The Kafka image runs as appuser (UID 1000), which must own the bind directory.
+          mkdir -p "$STACK_STATE/kafka-compose/data"
+          sudo chown 1000:1000 "$STACK_STATE/kafka-compose/data"
           docker compose -p fraud-ci up -d --wait --wait-timeout 240 --no-build
       - name: Verify Kafka replay, restart and drift
         run: uv run --locked python -B -m tests.kafka_integration --db-path "$STACK_STATE/streaming/events.db" --compose-project fraud-ci

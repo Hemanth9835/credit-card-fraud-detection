@@ -66,7 +66,7 @@ These checks record earlier evidence, not completed application implementation o
 - [x] Start the complete stack through Docker Compose with persistent storage and health checks.
 - [x] Add schema, label-separation, feature-order, pickle and API tests.
 - [x] Add a small Kafka replay test covering joins, duplicates and expected drift alerts.
-- [ ] Run tests/image build in GitHub Actions where access exists. Remote execution is unverified because this workspace has no Git repository or remote.
+- [ ] Verify a passing GitHub Actions run. The first run failed on Kafka data-directory permissions. The fix is ready for the next push.
 - [x] Test versioned deployment and rollback of the image/model pair.
 
 **Exit:** checks pass and deployment is repeatable. Routine CI does not perform full-data retraining.

@@ -188,7 +188,7 @@ With MLflow running, pass the JSON receipt from a drained replay to the monitori
 
 Six tests passed and both Docker images built. The live Kafka test verified both label arrival orders, duplicate delivery, consumer restart, and a drift alert for the shifted fixture. Rollback restored the original Stage 2 model and image IDs. The MLflow marker and joined SQLite rows survived. MLflow has a longer startup window for cold starts, and the integration test reads SQLite inside the monitor container on Docker Desktop. [Deployment report](../reports/stage6/deployment.json)
 
-The workflow is ready for GitHub Actions. Remote CI remains unverified because this workspace has no Git repository or remote. [Workflow](../.github/workflows/ci.yml)
+The first GitHub Actions run for `635eed6` failed during Compose startup. Kafka exited with code 1 because its non-root user could not write KRaft metadata to the bind-mounted data directory. The stop step ran afterward as cleanup. CI now creates the directory and gives Kafka's user ownership before starting Compose. In an isolated Kafka 4.1.2 container, `appuser` could not write to a root-owned mount and successfully created `meta.properties` after the ownership change. The workflow and Compose configuration checks and all six unit tests passed locally. GitHub Actions verification is pending the next push. [First CI run](https://github.com/Hemanth9835/credit-card-fraud-detection/actions/runs/45241455314) · [Workflow](../.github/workflows/ci.yml)
 
 ```powershell
 & ./.venv/Scripts/python.exe -B -m unittest discover -s tests -v
