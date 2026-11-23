@@ -16,10 +16,15 @@ from urllib.request import ProxyHandler, Request, build_opener
 from confluent_kafka import Consumer, KafkaException, Producer
 from pydantic import ValidationError
 
-from .schema import FEATURE_COLUMNS
 from .stream_events import PredictionEvent, TransactionEvent, encode_event
-from .stream_kafka import PREDICTIONS_TOPIC, TRANSACTIONS_TOPIC, commit_message, consumer_config, load_config
+from .stream_kafka import (
+    CONSUMER_BATCH_SIZE, PREDICTIONS_TOPIC, TRANSACTIONS_TOPIC, commit_offsets, consumer_config, load_config,
+)
 from .stream_state import open_store, record_rejection
+
+
+BATCH_WAIT_SECONDS = 0.25
+SCORE_TOLERANCE = 1e-12
 
 
 class RecordRejection(ValueError):
@@ -46,11 +51,10 @@ def read_transaction(message):
     return transaction
 
 
-def score_transaction(transaction, config, opener):
-    features = {name: transaction.features[name] for name in FEATURE_COLUMNS}
+def request_prediction(path, content, config, opener):
     request = Request(
-        f"{config.api_base_url.rstrip('/')}/predict",
-        data=json.dumps(features, allow_nan=False).encode("utf-8"),
+        f"{config.api_base_url.rstrip('/')}{path}",
+        data=json.dumps(content, allow_nan=False).encode("utf-8"),
         headers={"Content-Type": "application/json", "Accept": "application/json"},
         method="POST",
     )
@@ -65,8 +69,10 @@ def score_transaction(transaction, config, opener):
         raise RuntimeError(f"FastAPI prediction failed with HTTP {exc.code}") from exc
     except (HTTPException, OSError, ValueError) as exc:
         raise RuntimeError(f"FastAPI prediction response could not be read: {exc}") from exc
-    latency_ms = (perf_counter_ns() - started) / 1_000_000
+    return payload, (perf_counter_ns() - started) / 1_000_000
 
+
+def prediction_event(transaction, payload, config, latency_ms):
     if not isinstance(payload, dict):
         raise RuntimeError("FastAPI prediction returned an unexpected response shape")
     score = payload.get("fraud_score")
@@ -86,20 +92,83 @@ def score_transaction(transaction, config, opener):
     )
 
 
-def publish_prediction(producer, prediction, timeout):
+def score_transaction(transaction, config, opener):
+    payload, latency_ms = request_prediction("/predict", transaction.features, config, opener)
+    return prediction_event(transaction, payload, config, latency_ms)
+
+
+def score_transactions(transactions, config, opener):
+    payload, latency_ms = request_prediction(
+        "/predict-batch", {"transactions": [item.features for item in transactions]}, config, opener,
+    )
+    results = payload.get("results") if isinstance(payload, dict) else None
+    if not isinstance(results, list) or len(results) != len(transactions):
+        raise RuntimeError("FastAPI prediction returned an unexpected batch size")
+    # Report the shared HTTP request time per record in a successful batch.
+    latency_per_record = latency_ms / len(transactions)
+    predictions = []
+    for transaction, result in zip(transactions, results, strict=True):
+        prediction = prediction_event(transaction, result, config, latency_per_record)
+        # Match earlier single-request decisions when floating-point rounding can affect the threshold.
+        if abs(prediction.fraud_score - config.threshold) <= SCORE_TOLERANCE:
+            prediction = score_transaction(transaction, config, opener)
+        predictions.append(prediction)
+    return predictions
+
+
+def publish_predictions(producer, predictions, timeout):
+    if not predictions:
+        return
     acknowledgments = []
 
     def delivered(error, message):
         acknowledgments.append(error)
 
-    producer.produce(
-        PREDICTIONS_TOPIC, key=prediction.event_id.encode("utf-8"),
-        value=encode_event(prediction), on_delivery=delivered,
-    )
-    if producer.flush(timeout) or len(acknowledgments) != 1:
+    for prediction in predictions:
+        producer.produce(
+            PREDICTIONS_TOPIC, key=prediction.event_id.encode("utf-8"),
+            value=encode_event(prediction), on_delivery=delivered,
+        )
+    if producer.flush(timeout) or len(acknowledgments) != len(predictions):
         raise RuntimeError("Kafka prediction delivery did not finish before the timeout")
-    if acknowledgments[0] is not None:
-        raise KafkaException(acknowledgments[0])
+    for error in acknowledgments:
+        if error is not None:
+            raise KafkaException(error)
+
+
+def reject_transaction(database, message, error, counts):
+    record_rejection(
+        database, consumer_role="scorer", topic=message.topic(),
+        partition=message.partition(), offset=message.offset(),
+        reason=str(error), payload=message.value(),
+    )
+    counts.rejected += 1
+
+
+def score_batch(messages, database, counts, config, opener):
+    valid = []
+    for message in messages:
+        error = message.error()
+        if error is not None:
+            raise KafkaException(error)
+        try:
+            valid.append((message, read_transaction(message)))
+        except RecordRejection as error:
+            reject_transaction(database, message, error, counts)
+    if len(valid) > 1:
+        try:
+            return score_transactions([transaction for _, transaction in valid], config, opener)
+        except RecordRejection:
+            # Isolate a rejected row and respect servers configured with smaller batch limits.
+            pass
+
+    predictions = []
+    for message, transaction in valid:
+        try:
+            predictions.append(score_transaction(transaction, config, opener))
+        except RecordRejection as error:
+            reject_transaction(database, message, error, counts)
+    return predictions
 
 
 def consume_transactions(config, idle_timeout=None):
@@ -116,32 +185,18 @@ def consume_transactions(config, idle_timeout=None):
             consumer.subscribe([TRANSACTIONS_TOPIC])
             last_activity = monotonic()
             while True:
-                message = consumer.poll(0.25)
-                if message is None:
+                messages = consumer.consume(CONSUMER_BATCH_SIZE, timeout=BATCH_WAIT_SECONDS)
+                if not messages:
                     if idle_timeout is not None and monotonic() - last_activity >= idle_timeout:
                         break
                     continue
-                error = message.error()
-                if error is not None:
-                    raise KafkaException(error)
+                counts.consumed += len(messages)
+                predictions = score_batch(messages, database, counts, config, opener)
+                publish_predictions(producer, predictions, config.kafka_timeout)
+                counts.published += len(predictions)
 
-                counts.consumed += 1
-                try:
-                    transaction = read_transaction(message)
-                    prediction = score_transaction(transaction, config, opener)
-                except RecordRejection as exc:
-                    record_rejection(
-                        database, consumer_role="scorer", topic=message.topic(),
-                        partition=message.partition(), offset=message.offset(),
-                        reason=str(exc), payload=message.value(),
-                    )
-                    counts.rejected += 1
-                else:
-                    publish_prediction(producer, prediction, config.kafka_timeout)
-                    counts.published += 1
-
-                commit_message(consumer, message)
-                counts.committed += 1
+                commit_offsets(consumer, messages)
+                counts.committed += len(messages)
                 last_activity = monotonic()
         except KeyboardInterrupt:
             pass

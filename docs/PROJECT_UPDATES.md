@@ -188,7 +188,9 @@ With MLflow running, pass the JSON receipt from a drained replay to the monitori
 
 Six tests passed and both Docker images built. The live Kafka test verified both label arrival orders, duplicate delivery, consumer restart, and a drift alert for the shifted fixture. Rollback restored the original Stage 2 model and image IDs. The MLflow marker and joined SQLite rows survived. MLflow has a longer startup window for cold starts, and the integration test reads SQLite inside the monitor container on Docker Desktop. [Deployment report](../reports/stage6/deployment.json)
 
-The first GitHub Actions run for `635eed6` failed during Compose startup. Kafka exited with code 1 because its non-root user could not write KRaft metadata to the bind-mounted data directory. The stop step ran afterward as cleanup. CI now creates the directory and gives Kafka's user ownership before starting Compose. In an isolated Kafka 4.1.2 container, `appuser` could not write to a root-owned mount and successfully created `meta.properties` after the ownership change. The workflow and Compose configuration checks and all six unit tests passed locally. GitHub Actions verification is pending the next push. [First CI run](https://github.com/Hemanth9835/credit-card-fraud-detection/actions/runs/45241455314) · [Workflow](../.github/workflows/ci.yml)
+The first GitHub Actions run for `635eed6` failed during Compose startup. Kafka exited with code 1 because its non-root user could not write KRaft metadata to the bind-mounted data directory. The stop step ran afterward as cleanup. CI now creates the directory and gives Kafka's user ownership before starting Compose. In an isolated Kafka 4.1.2 container, `appuser` could not write to a root-owned mount and successfully created `meta.properties` after the ownership change. The workflow and Compose configuration checks and all six unit tests passed locally. [First CI run](https://github.com/Hemanth9835/credit-card-fraud-detection/actions/runs/45241455314) · [Workflow](../.github/workflows/ci.yml)
+
+GitHub Actions run #2 passed for commit `3ddf8ff`, including the application image build, Compose startup, and Kafka replay, restart and drift checks. [Passing CI run](https://github.com/Hemanth9835/credit-card-fraud-detection/actions/runs/45244161149)
 
 ```powershell
 & ./.venv/Scripts/python.exe -B -m unittest discover -s tests -v
@@ -200,7 +202,17 @@ After deploying a second pair, `& ./.venv/Scripts/python.exe -B scripts/deploy.p
 
 ## Stage 7 Integration and demonstration (hours 18–21)
 
-Pending.
+Replay `stage7-8771a9153a11` sent 20,000 transactions per scenario in baseline, strong feature drift and gradual drift order. Kafka acknowledged 60,000 transactions and 60,000 labels in 710 seconds at a 100 transactions/second cap. SQLite recorded 60,000 unique scores and joined all 60,000 labels. All three topics drained to zero lag, with zero rejections, pending joins or extra prediction messages. [Reconciliation](../reports/stage7/reconciliation.json)
+
+The per-record commits caused a backlog on Docker Desktop. The workers resumed from their committed offsets using batches of up to 64. The scorer preserves event order and waits for Kafka acknowledgments before committing input offsets. The monitor commits each batch to SQLite with full synchronization before advancing offsets. Batch scores matched single-request scores within `1e-12` on 64 synthetic rows and all six unit tests passed. The scoring API remained on `fraud-detection:stage6-a` with model `stage2-c8eec4be2f9f` and threshold `0.05610253664753913`. The temporary batch workers used `fraud-detection:stage7-batch` (`sha256:a9b95bc605b88234d91c02a53ffa9369a040595bb382b8128394cf6766e3fc2a`). The regular demo services resumed after the replay drained. Kafka's Java health probe timed out intermittently during local validation.
+
+| Scenario | Maximum feature KS | Drift alert | Precision | Recall | Average precision | Alert rate |
+| --- | ---: | --- | ---: | ---: | ---: | ---: |
+| Baseline | 0.0223 | No | 76.32% | 82.86% | 0.7475 | 0.190% |
+| Strong feature drift | 0.4424 | Yes | 40.51% | 91.43% | 0.7169 | 0.395% |
+| Gradual drift | 0.2180 | Yes | 53.70% | 82.86% | 0.7321 | 0.270% |
+
+Each synthetic scenario had 35 frauds with full label coverage and four 5,000-row windows. Strong drift increased both recall and false alerts, while gradual drift left recall unchanged and also increased false alerts. The dashboard served the latest ten windows. The walkthrough verified lineage from the original data and training runs through FastAPI predictions and all three MLflow monitoring runs and their artifacts. [Monitoring report](../reports/stage7/monitoring.json) · [Demo evidence](../reports/stage7/demo.json) · [Demo commands](../README.md)
 
 ## Stage 8 Buffer and handover (hours 21–24)
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 import json
 from math import isclose
 from pathlib import Path
@@ -109,12 +110,12 @@ def open_store(path: Path) -> sqlite3.Connection:
 
 
 def record_prediction(
-    db: sqlite3.Connection, event: PredictionEvent, *, topic: str, partition: int, offset: int
+    db: sqlite3.Connection, event: PredictionEvent, *, topic: str, partition: int, offset: int, commit: bool = True
 ) -> Literal["inserted", "duplicate"]:
     """Persist the first observation for a prediction identity and check retries."""
     identity = (event.replay_id, event.event_id, event.model_version)
     features = json.dumps(event.features, separators=(",", ":"), allow_nan=False)
-    with db:
+    with db if commit else nullcontext():
         inserted = db.execute(
             """
             INSERT INTO predictions (
@@ -149,11 +150,11 @@ def record_prediction(
 
 
 def record_label(
-    db: sqlite3.Connection, event: LabelEvent, *, topic: str, partition: int, offset: int
+    db: sqlite3.Connection, event: LabelEvent, *, topic: str, partition: int, offset: int, commit: bool = True
 ) -> Literal["inserted", "duplicate"]:
     """Persist the independent ground-truth label for a transaction."""
     identity = (event.replay_id, event.event_id)
-    with db:
+    with db if commit else nullcontext():
         inserted = db.execute(
             """
             INSERT INTO labels (replay_id, event_id, class_label, source_topic, source_partition, source_offset)
@@ -175,10 +176,10 @@ def record_label(
 
 def record_rejection(
     db: sqlite3.Connection, *, consumer_role: str, topic: str, partition: int,
-    offset: int, reason: str, payload: bytes | None
+    offset: int, reason: str, payload: bytes | None, commit: bool = True
 ) -> None:
     """Commit rejection evidence for this Kafka position before its offset advances."""
-    with db:
+    with db if commit else nullcontext():
         db.execute(
             """
             INSERT INTO rejections (consumer_role, topic, partition, "offset", reason, payload)

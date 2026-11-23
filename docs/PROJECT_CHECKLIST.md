@@ -66,18 +66,18 @@ These checks record earlier evidence, not completed application implementation o
 - [x] Start the complete stack through Docker Compose with persistent storage and health checks.
 - [x] Add schema, label-separation, feature-order, pickle and API tests.
 - [x] Add a small Kafka replay test covering joins, duplicates and expected drift alerts.
-- [ ] Verify a passing GitHub Actions run. The first run failed on Kafka data-directory permissions. The fix is ready for the next push.
+- [x] Verify a passing GitHub Actions run for commit `3ddf8ff`. [Project CI run #2](https://github.com/Hemanth9835/credit-card-fraud-detection/actions/runs/45244161149)
 - [x] Test versioned deployment and rollback of the image/model pair.
 
 **Exit:** checks pass and deployment is repeatable. Routine CI does not perform full-data retraining.
 
 ## Stage 7 Integration and demonstration hours 18 to 21
 
-- [ ] Run bounded baseline → strong drift → gradual drift replays.
-- [ ] Reconcile produced, unique scored, labeled, rejected and pending counts after draining.
-- [ ] Save scenario comparisons, drift reports and model/release identity.
-- [ ] Write startup, replay, monitoring and rollback commands in the README.
-- [ ] Capture evidence and rehearse the full storyline.
+- [x] Run 20,000 rows each for baseline, strong drift and gradual drift in source order.
+- [x] Reconcile 60,000 acknowledged transactions, unique scores and joined labels with zero rejections, pending joins and final Kafka lag. [Reconciliation](../reports/stage7/reconciliation.json)
+- [x] Save the scenario comparison, twelve drift windows, MLflow run IDs and frozen model identity. [Monitoring report](../reports/stage7/monitoring.json)
+- [x] Write startup, replay, monitoring and rollback commands. [README](../README.md)
+- [x] Rehearse the data, training, model, scoring, replay and monitoring walkthrough. [Demo evidence](../reports/stage7/demo.json)
 
 **Exit:** the project can be demonstrated from startup through streaming predictions and monitored results.
 

@@ -23,7 +23,7 @@ from fraud_detection.stream_kafka import LABELS_TOPIC, PREDICTIONS_TOPIC, TRANSA
 from scripts.check_stage4 import offset_snapshot, publish, require, wait_for
 
 
-def query(args, sql, *parameters):
+def query(args, sql, *parameters, timeout=20):
     if args.compose_project:
         # Read WAL state from the same OS as the writer on Docker Desktop.
         command = (
@@ -35,7 +35,7 @@ def query(args, sql, *parameters):
         return json.loads(subprocess.check_output([
             "docker", "compose", "-p", args.compose_project, "exec", "-T", "monitor", "python", "-c", command,
             sql, json.dumps(parameters),
-        ], text=True, timeout=20))
+        ], text=True, timeout=timeout))
     with closing(sqlite3.connect(args.db_path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         db.row_factory = sqlite3.Row
         return [dict(row) for row in db.execute(sql, parameters)]

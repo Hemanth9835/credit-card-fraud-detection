@@ -1,0 +1,103 @@
+{
+  "status": "passed",
+  "verified_at": "2026-11-23T19:41:42.909071+00:00",
+  "source_data": {
+    "source_rows": 284807,
+    "source_fraud_count": 492,
+    "source_sha256": "76274b691b16a6c49d3f159c883398e03ccd6d1ee12d9d8ee38f4b4b98551a89"
+  },
+  "training_run_ids": {
+    "logistic_regression": "c8eec4be2f9f48879184fc910dffd1ae",
+    "random_forest": "9d7ec595a1b94599b908d3ad78be0acd"
+  },
+  "selected_training_run_id": "c8eec4be2f9f48879184fc910dffd1ae",
+  "holdout": {
+    "rows": 56969,
+    "fraud_count": 97,
+    "threshold": 0.05610253664753913,
+    "average_precision": 0.7473145856693468,
+    "roc_auc": 0.9762265923984843,
+    "precision": 0.65,
+    "recall": 0.8041237113402062,
+    "f1": 0.7188940092165899,
+    "tp": 78,
+    "fp": 42,
+    "fn": 19,
+    "tn": 56830,
+    "alert_rate": 0.0021064087486176693,
+    "false_positives_per_10000": 7.372430620161842
+  },
+  "api": {
+    "status": "passed",
+    "checked_at": "2026-11-23T19:41:41.680085+00:00",
+    "base_url": "http://127.0.0.1:8100",
+    "model_version": "stage2-c8eec4be2f9f",
+    "model_sha256": "1d2f1dbc1fc4c920925c218aa0d0cc64bb20e57ae036c8903515822cd5b7fa5a",
+    "threshold": 0.05610253664753913,
+    "feature_count": 30,
+    "fixture_rows": 24,
+    "max_batch_size": 1000,
+    "monitoring_status": "available",
+    "checks": [
+      "GET /health reports a healthy process",
+      "GET /ready reports the selected release is loaded",
+      "model info matches the frozen release and configured batch limit",
+      "GET / serves the HTML upload page",
+      "monitoring returns a structured available state",
+      "single predictions match Stage 2, including reordered feature keys",
+      "batch scores and decisions match every frozen fixture row in order",
+      "batch accepts exactly 1000 transactions"
+    ],
+    "invalid_requests_rejected": [
+      "single rejects extra label",
+      "single rejects extra provenance",
+      "single rejects missing feature",
+      "single rejects string instead of a number",
+      "single rejects boolean instead of a number",
+      "single rejects null instead of a number",
+      "single rejects NaN",
+      "single rejects infinity",
+      "single rejects negative Time",
+      "single rejects negative Amount",
+      "batch rejects empty batch",
+      "batch rejects oversized batch",
+      "batch rejects mixed valid and invalid rows"
+    ],
+    "score_tolerance": 1e-12,
+    "max_absolute_score_difference": 4.440892098500626e-16,
+    "single_prediction_latency_ms": {
+      "scope": "warmed sequential loopback HTTP requests from the same host",
+      "samples": 20,
+      "p50": 38.63209999690298,
+      "p95": 64.85492499778047
+    }
+  },
+  "replay_id": "stage7-8771a9153a11",
+  "replay_counts": {
+    "unique_scored": 60000,
+    "labeled": 60000,
+    "labels_stored": 60000,
+    "produced": 60000,
+    "pending_labels": 0,
+    "pending_predictions": 0,
+    "rejected": 0
+  },
+  "monitoring_windows_served": 10,
+  "monitoring_runs": {
+    "baseline": {
+      "run_id": "cb2a9b5a6b034f7a9d61d0297067157a",
+      "url": "http://127.0.0.1:5100/#/experiments/2/runs/cb2a9b5a6b034f7a9d61d0297067157a",
+      "verified_windows": 4
+    },
+    "strong_feature_drift": {
+      "run_id": "9d5ff139a8f744758f2e2130bbeb33ec",
+      "url": "http://127.0.0.1:5100/#/experiments/2/runs/9d5ff139a8f744758f2e2130bbeb33ec",
+      "verified_windows": 4
+    },
+    "gradual_drift": {
+      "run_id": "0f86709a6b9d4cc3bf3ca3a2e5eb70f4",
+      "url": "http://127.0.0.1:5100/#/experiments/2/runs/0f86709a6b9d4cc3bf3ca3a2e5eb70f4",
+      "verified_windows": 4
+    }
+  }
+}

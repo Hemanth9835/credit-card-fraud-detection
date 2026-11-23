@@ -9,7 +9,7 @@ from pathlib import Path
 import tomllib
 from urllib.parse import urlsplit
 
-from confluent_kafka import KafkaError, KafkaException
+from confluent_kafka import KafkaError, KafkaException, TopicPartition
 from confluent_kafka.admin import AdminClient, NewTopic
 
 
@@ -17,6 +17,7 @@ TRANSACTIONS_TOPIC = "transactions"
 LABELS_TOPIC = "labels"
 PREDICTIONS_TOPIC = "predictions"
 TOPICS = (TRANSACTIONS_TOPIC, LABELS_TOPIC, PREDICTIONS_TOPIC)
+CONSUMER_BATCH_SIZE = 64
 
 
 @dataclass(frozen=True)
@@ -92,15 +93,20 @@ def consumer_config(config: StreamConfig, group_id: str) -> dict:
     }
 
 
-def commit_message(consumer, message) -> None:
-    offsets = consumer.commit(message=message, asynchronous=False)
-    if not offsets or len(offsets) != 1:
-        raise RuntimeError("Kafka returned no unique offset for the synchronous commit")
-    committed = offsets[0]
-    if committed.error is not None:
-        raise KafkaException(committed.error)
-    if (committed.topic, committed.partition, committed.offset) != (message.topic(), message.partition(), message.offset() + 1):
-        raise RuntimeError("Committed offset differs from the processed Kafka record")
+def commit_offsets(consumer, messages) -> None:
+    expected = {}
+    for message in messages:
+        partition = (message.topic(), message.partition())
+        expected[partition] = max(expected.get(partition, 0), message.offset() + 1)
+    requested = [TopicPartition(topic, partition, offset) for (topic, partition), offset in expected.items()]
+    committed = consumer.commit(offsets=requested, asynchronous=False)
+    if not committed or len(committed) != len(expected):
+        raise RuntimeError("Kafka did not return one committed offset per processed partition")
+    for offset in committed:
+        if offset.error is not None:
+            raise KafkaException(offset.error)
+    if {(offset.topic, offset.partition): offset.offset for offset in committed} != expected:
+        raise RuntimeError("Committed offsets differ from the processed Kafka batch")
 
 
 def ensure_topics(config: StreamConfig) -> dict:
