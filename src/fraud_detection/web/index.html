@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Credit card fraud detection</title>
+  <style>
+    :root {
+      font: 100%/1.55 system-ui, sans-serif;
+      color: #172a3b;
+      background: #f1f6f8;
+      --paper: #fff;
+      --muted: #486173;
+      --border: #d5e2e8;
+      --accent: #005f64;
+      --accent-hover: #004a4e;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; }
+    .shell { width: min(70rem, calc(100% - 2rem)); margin-inline: auto; }
+    .masthead { background: #102a3a; color: #fff; border-bottom: .25rem solid #40b5a9; }
+    .masthead .shell {
+      min-height: 8rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: .75rem 1.5rem;
+      padding-block: 1.65rem;
+    }
+    h1, h2 { margin: 0; line-height: 1.2; }
+    h1 { font-size: clamp(1.75rem, 4vw, 2.65rem); letter-spacing: -.035em; }
+    h2 { font-size: 1.18rem; letter-spacing: -.012em; }
+    p { margin: .65rem 0; }
+    main { padding-block: 1.5rem 2.5rem; }
+    .workspace { display: grid; grid-template-columns: 1.75fr 1fr; gap: 1rem; align-items: start; }
+    .card { min-width: 0; border: 1px solid var(--border); border-radius: .9rem; padding: clamp(1rem, 3vw, 1.5rem); background: var(--paper); }
+    .below { margin-top: 1rem; }
+    .muted { color: var(--muted); }
+    .small { font-size: .9rem; }
+    .heading-row, .actions { display: flex; gap: .7rem 1rem; align-items: center; flex-wrap: wrap; }
+    .heading-row { justify-content: space-between; }
+    .status-chip { display: inline-flex; align-items: center; gap: .55rem; border: 1px solid #54717e; border-radius: 999px; padding: .35rem .75rem; font-size: .9rem; }
+    .status-chip::before { content: ''; width: .55rem; height: .55rem; border-radius: 50%; background: #b7c7d0; }
+    .status-chip[data-status="ready"]::before { background: #67d5bd; }
+    .status-chip[data-status="unavailable"]::before { background: #eeac9f; }
+    form { margin-top: 1.25rem; }
+    label { display: block; font-weight: 650; margin-bottom: .35rem; }
+    input[type="file"] { display: block; width: 100%; color: inherit; font: inherit; border: 1px dashed #9bb4bf; border-radius: .6rem; padding: .55rem; background: #f7fbfc; }
+    input::file-selector-button { margin-right: .65rem; padding: .47rem .75rem; border: 1px solid #a2b9c4; border-radius: .4rem; background: var(--paper); color: #17414c; font: inherit; font-weight: 600; cursor: pointer; }
+    .actions { margin-top: .95rem; }
+    button { border-radius: .45rem; padding: .5rem .85rem; min-height: 2.55rem; font: inherit; font-weight: 650; cursor: pointer; }
+    .primary { color: #fff; background: var(--accent); border: 1px solid var(--accent); }
+    .primary:not(:disabled):hover { background: var(--accent-hover); }
+    .secondary { color: var(--accent); background: var(--paper); border: 1px solid #9bb4bf; }
+    .secondary:not(:disabled):hover { background: #edf7f7; }
+    :disabled { opacity: .58; cursor: default; }
+    :focus-visible { outline: 3px solid #258bb0; outline-offset: 3px; }
+    .message { min-height: 1.5em; margin-bottom: 0; }
+    [data-error="true"] { color: #a2222d; }
+    dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .6rem 1rem; margin: 1rem 0 0; font-size: .95rem; }
+    dt { color: var(--muted); }
+    dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+    code, .number { font-variant-numeric: tabular-nums; }
+    code { font-size: .92em; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; margin-top: .7rem; font-size: .93rem; text-align: left; }
+    th, td { padding: .5rem .6rem; border-bottom: 1px solid var(--border); }
+    thead th { color: #344e60; background: #edf5f7; white-space: nowrap; font-weight: 650; }
+    tbody tr:last-child td { border-bottom: 0; }
+    .preview { margin-top: 1rem; }
+    .preview > p { margin-bottom: .25rem; }
+    .decision { display: inline-block; border-radius: .35rem; padding: .1rem .4rem; color: #21594d; background: #e4f4ee; font-weight: 600; }
+    .decision.flagged { color: #91252b; background: #fbe9ea; }
+    @media (max-width: 43rem) {
+      .workspace { grid-template-columns: minmax(0, 1fr); }
+      .masthead .shell { min-height: 0; }
+    }
+  </style>
+</head>
+<body>
+  <header class="masthead">
+    <div class="shell">
+      <h1>Credit card fraud detection</h1>
+      <span id="model-status" class="status-chip" role="status">Loading model</span>
+    </div>
+  </header>
+  <main class="shell">
+    <div class="workspace">
+      <section class="card" aria-labelledby="upload-heading">
+        <h2 id="upload-heading">Score a transaction CSV</h2>
+        <p class="muted" id="csv-help">Include <code>Time</code>, <code>V1</code> through <code>V28</code>, and <code>Amount</code>. An optional <code>Class</code> label stays with its row in the download.</p>
+        <form id="upload-form">
+          <label for="csv-file">CSV file</label>
+          <input id="csv-file" type="file" accept=".csv,text/csv" aria-describedby="csv-help batch-limit" disabled>
+          <p id="batch-limit" class="small muted" hidden></p>
+          <div class="actions">
+            <button id="score-button" class="primary" type="submit" disabled>Score transactions</button>
+          </div>
+          <p id="upload-status" class="message" role="status"></p>
+        </form>
+        <div id="preview" class="preview" hidden>
+          <p id="preview-label" class="small muted"></p>
+          <div class="table-wrap">
+            <table aria-labelledby="preview-label">
+              <thead><tr><th scope="col">Row</th><th scope="col">Time</th><th scope="col">Amount</th><th id="preview-class" scope="col" hidden>Class</th></tr></thead>
+              <tbody id="preview-rows"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+      <section class="card" aria-labelledby="model-heading">
+        <h2 id="model-heading">Loaded model</h2>
+        <p id="model-message" class="muted">Checking the prediction service…</p>
+        <dl id="model-details" hidden>
+          <dt>Algorithm</dt><dd id="model-algorithm"></dd>
+          <dt>Version</dt><dd id="model-version"></dd>
+          <dt>Fraud threshold</dt><dd class="number" id="model-threshold"></dd>
+        </dl>
+      </section>
+    </div>
+    <section class="card below" id="results" aria-labelledby="results-heading" hidden>
+      <div class="heading-row">
+        <h2 id="results-heading">Scored transactions</h2>
+        <button id="download-button" class="secondary" type="button">Download scored CSV</button>
+      </div>
+      <p id="results-summary"></p>
+      <p id="results-identity" class="muted small"></p>
+      <div class="table-wrap">
+        <table aria-labelledby="results-heading" aria-describedby="results-summary results-identity">
+          <thead><tr><th scope="col">Row</th><th scope="col">Fraud score</th><th scope="col">Decision</th></tr></thead>
+          <tbody id="result-rows"></tbody>
+        </table>
+      </div>
+    </section>
+    <section class="card below" aria-labelledby="monitor-heading">
+      <div class="heading-row">
+        <h2 id="monitor-heading">Latest monitoring results</h2>
+        <button id="monitor-refresh" class="secondary" type="button">Refresh</button>
+      </div>
+      <p class="muted" id="monitor-status" role="status">Checking monitoring results…</p>
+      <div id="monitor-table" class="table-wrap" hidden>
+        <table aria-labelledby="monitor-heading">
+          <thead><tr><th scope="col">Scenario</th><th scope="col">Model version</th><th scope="col">Records</th><th scope="col">Drift</th><th scope="col">Label coverage</th></tr></thead>
+          <tbody id="monitor-rows"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const fileInput = $("csv-file");
+    const scoreButton = $("score-button");
+    const fileSizeLimit = 2 * 1024 * 1024;
+    const numeric = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+    const state = { model: null, input: null, results: null, selection: 0 };
+    const count = (value) => new Intl.NumberFormat().format(value);
+
+    function setUploadStatus(message, error = false) {
+      const status = $("upload-status");
+      status.textContent = message;
+      status.dataset.error = String(error);
+    }
+
+    function parseCsv(text, maxRows) {
+      const rows = [];
+      let row = [];
+      let field = "";
+      let quoted = false;
+      let afterQuote = false;
+
+      function finishField() {
+        row.push(field.trim());
+        field = "";
+        afterQuote = false;
+      }
+
+      function finishRow() {
+        finishField();
+        if (row.length > 1 || row[0] !== "") rows.push(row);
+        row = [];
+        if (rows.length > maxRows + 1) throw new Error(`The limit is ${count(maxRows)} transactions per CSV.`);
+      }
+
+      for (let index = text.charCodeAt(0) === 0xfeff ? 1 : 0; index < text.length; index += 1) {
+        const character = text[index];
+        if (quoted) {
+          if (character !== '"') field += character;
+          else if (text[index + 1] === '"') {
+            field += '"';
+            index += 1;
+          } else {
+            quoted = false;
+            afterQuote = true;
+          }
+        } else if (character === ",") {
+          finishField();
+        } else if (character === "\r" || character === "\n") {
+          finishRow();
+          if (character === "\r" && text[index + 1] === "\n") index += 1;
+        } else if (character === '"' && field === "" && !afterQuote) {
+          quoted = true;
+        } else if (afterQuote || character === '"') {
+          throw new Error("The CSV contains an incorrectly quoted field.");
+        } else {
+          field += character;
+        }
+      }
+      if (quoted) throw new Error("The CSV has an unterminated quoted field.");
+      finishRow();
+      if (rows.length < 2) throw new Error("The CSV needs a header and at least one transaction.");
+      return rows;
+    }
+
+    function prepareCsv(text, model) {
+      const [headers, ...rows] = parseCsv(text, model.max_batch_size);
+      const columns = new Map(headers.map((name, index) => [name, index]));
+      if (columns.size !== headers.length) throw new Error("The CSV contains duplicate column names.");
+      const expected = new Set(model.feature_columns);
+      const missing = model.feature_columns.filter((name) => !columns.has(name));
+      if (missing.length) throw new Error(`Missing required columns (${missing.join(", ")}).`);
+      const unexpected = headers.filter((name) => name !== "Class" && !expected.has(name));
+      if (unexpected.length) throw new Error(`Unrecognized CSV columns (${unexpected.join(", ")}).`);
+
+      const transactions = rows.map((row, index) => {
+        const rowNumber = index + 2;
+        if (row.length !== headers.length) throw new Error(`CSV row ${rowNumber} has the wrong number of columns.`);
+        const label = row[columns.get("Class")];
+        if (label !== undefined && (!numeric.test(label) || ![0, 1].includes(Number(label)))) {
+          throw new Error(`Class in CSV row ${rowNumber} must be 0 or 1.`);
+        }
+        return Object.fromEntries(model.feature_columns.map((name) => {
+          const raw = row[columns.get(name)];
+          const value = Number(raw);
+          if (!numeric.test(raw) || !Number.isFinite(value)) {
+            throw new Error(`${name} in CSV row ${rowNumber} must be a finite number.`);
+          }
+          if ((name === "Time" || name === "Amount") && value < 0) {
+            throw new Error(`${name} in CSV row ${rowNumber} must be nonnegative.`);
+          }
+          return [name, value];
+        }));
+      });
+      return { headers, rows, columns, transactions };
+    }
+
+    function cells(values) {
+      const row = document.createElement("tr");
+      for (const value of values) {
+        const cell = document.createElement("td");
+        if (value instanceof Node) cell.append(value);
+        else cell.textContent = value;
+        row.append(cell);
+      }
+      return row;
+    }
+
+    function showPreview(input) {
+      const { columns, rows } = input;
+      const labeled = columns.has("Class");
+      const sample = rows.slice(0, 3);
+      $("preview-class").hidden = !labeled;
+      $("preview-label").textContent = `Previewing ${count(sample.length)} of ${count(rows.length)} transactions`;
+      $("preview-rows").replaceChildren(...sample.map((row, index) => cells([
+        index + 1, row[columns.get("Time")], row[columns.get("Amount")],
+        ...(labeled ? [row[columns.get("Class")]] : []),
+      ])));
+      $("preview").hidden = false;
+    }
+
+    fileInput.addEventListener("change", async () => {
+      const selection = ++state.selection;
+      state.input = null;
+      state.results = null;
+      scoreButton.disabled = true;
+      $("preview").hidden = true;
+      $("results").hidden = true;
+      const file = fileInput.files[0];
+      if (!file) {
+        setUploadStatus("");
+        return;
+      }
+      setUploadStatus("Reading CSV…");
+      try {
+        if (file.size > fileSizeLimit) throw new Error("Choose a CSV file of 2 MB or smaller.");
+        const input = prepareCsv(await file.text(), state.model);
+        if (selection !== state.selection) return;
+        state.input = input;
+        showPreview(input);
+        scoreButton.disabled = false;
+        setUploadStatus("CSV validated and ready to score.");
+      } catch (error) {
+        if (selection === state.selection) setUploadStatus(error.message, true);
+      }
+    });
+
+    function predictionError(detail) {
+      if (Array.isArray(detail) && detail.length) {
+        const issue = detail[0];
+        const location = issue.loc?.slice(1).join(".");
+        return location ? `${issue.msg} (${location})` : issue.msg;
+      }
+      return typeof detail === "string" ? detail : "The prediction service could not score this CSV.";
+    }
+
+    function renderResults(results) {
+      const flagged = results.filter((row) => row.decision === 1).length;
+      const sample = results.slice(0, 20);
+      $("results-summary").textContent = `${count(results.length)} scored · ${count(flagged)} flagged${sample.length < results.length ? ` · Showing the first ${count(sample.length)}` : ""}`;
+      $("results-identity").textContent = `Model ${results[0].model_version} · Fraud threshold ${results[0].threshold}`;
+      $("result-rows").replaceChildren(...sample.map((result, index) => {
+        const decision = document.createElement("span");
+        decision.className = result.decision === 1 ? "decision flagged" : "decision";
+        decision.textContent = result.decision === 1 ? "Flagged" : "Legitimate";
+        const score = document.createElement("span");
+        score.className = "number";
+        score.textContent = result.fraud_score.toPrecision(6);
+        score.title = String(result.fraud_score);
+        return cells([index + 1, score, decision]);
+      }));
+      $("results").hidden = false;
+    }
+
+    $("upload-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      if (!state.input || scoreButton.disabled) return;
+      fileInput.disabled = true;
+      scoreButton.disabled = true;
+      $("results").hidden = true;
+      setUploadStatus("Scoring transactions…");
+      try {
+        const response = await fetch("/predict-batch", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ transactions: state.input.transactions }),
+        });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(predictionError(payload.detail));
+        if (!Array.isArray(payload.results) || payload.results.length !== state.input.transactions.length) {
+          throw new Error("The prediction service returned an unexpected number of results.");
+        }
+        state.results = payload.results;
+        renderResults(state.results);
+        setUploadStatus("Scoring complete. Results are below.");
+      } catch (error) {
+        setUploadStatus(error.message, true);
+      } finally {
+        scoreButton.disabled = false;
+        fileInput.disabled = false;
+      }
+    });
+
+    function csvCell(value) {
+      const text = String(value);
+      return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+    }
+
+    $("download-button").addEventListener("click", () => {
+      if (!state.results || !state.input) return;
+      const added = ["fraud_score", "decision", "threshold", "model_version", "request_id"];
+      const records = [
+        [...state.input.headers, ...added],
+        ...state.input.rows.map((row, index) => [...row, ...added.map((key) => state.results[index][key])]),
+      ];
+      const content = records.map((row) => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
+      const url = URL.createObjectURL(new Blob([content], { type: "text/csv;charset=utf-8" }));
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = "scored-transactions.csv";
+      anchor.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+
+    function formatAlgorithm(algorithm) {
+      return { logistic_regression: "Logistic regression", random_forest: "Random forest" }[algorithm] ?? algorithm;
+    }
+
+    async function loadModel() {
+      try {
+        const response = await fetch("/model-info", { cache: "no-store" });
+        if (!response.ok) throw new Error();
+        state.model = await response.json();
+        $("model-algorithm").textContent = formatAlgorithm(state.model.algorithm);
+        $("model-version").textContent = state.model.model_version;
+        $("model-threshold").textContent = state.model.threshold;
+        $("model-details").hidden = false;
+        $("model-message").hidden = true;
+        $("model-status").textContent = "Model ready";
+        $("model-status").dataset.status = "ready";
+        $("batch-limit").textContent = `Up to ${count(state.model.max_batch_size)} transactions · 2 MB per file`;
+        $("batch-limit").hidden = false;
+        fileInput.disabled = false;
+      } catch {
+        $("model-status").textContent = "Model unavailable";
+        $("model-status").dataset.status = "unavailable";
+        $("model-message").textContent = "The prediction service is unavailable. Reload this page when it is ready.";
+      }
+    }
+
+    async function loadMonitoring() {
+      const button = $("monitor-refresh");
+      const status = $("monitor-status");
+      const table = $("monitor-table");
+      button.disabled = true;
+      status.hidden = false;
+      status.textContent = "Checking monitoring results…";
+      table.hidden = true;
+      try {
+        const response = await fetch("/monitoring/latest", { cache: "no-store" });
+        if (!response.ok) throw new Error();
+        const monitoring = await response.json();
+        if (monitoring.status === "pending") {
+          status.textContent = "Waiting for the first monitoring window.";
+        } else if (monitoring.status === "available" && monitoring.windows.length) {
+          $("monitor-rows").replaceChildren(...monitoring.windows.map((window) => cells([
+            window.scenario, window.model_version, count(window.record_count), window.drift_alert ? "Alert" : "Clear",
+            window.label_coverage === null ? "Unavailable" : `${(100 * window.label_coverage).toFixed(1)}%`,
+          ])));
+          status.textContent = `${count(monitoring.windows.length)} recent monitoring windows.`;
+          table.hidden = false;
+        } else {
+          status.textContent = "Monitoring results are unavailable.";
+        }
+      } catch {
+        status.textContent = "Monitoring results are unavailable.";
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    $("monitor-refresh").addEventListener("click", loadMonitoring);
+    loadModel();
+    loadMonitoring();
+  </script>
+</body>
+</html>

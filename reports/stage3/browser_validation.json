@@ -1,0 +1,27 @@
+{
+  "status": "passed",
+  "base_url": "http://127.0.0.1:8000/",
+  "model_version": "stage2-c8eec4be2f9f",
+  "threshold": 0.05610253664753913,
+  "browser": {
+    "fixture_kind": "three synthetic transactions",
+    "fixture_columns": "Class followed by the 30 predictors in reverse order",
+    "preview_rows": 3,
+    "scored_rows": 3,
+    "flagged_rows": 1,
+    "displayed_scores": ["0.000148129", "0.998346", "0.000146207"],
+    "decisions": ["Legitimate", "Flagged", "Legitimate"],
+    "missing_v14_rejected": true,
+    "scoring_disabled_for_invalid_csv": true,
+    "download_control_visible_after_scoring": true,
+    "monitoring_status": "pending"
+  },
+  "csv_generation": {
+    "method": "Executed the page JavaScript and inspected the generated CSV Blob",
+    "filename": "scored-transactions.csv",
+    "predictor_columns_only_in_api_payload": true,
+    "class_preserved": true,
+    "rows_in_input_order": true,
+    "appended_columns": ["fraud_score", "decision", "threshold", "model_version", "request_id"]
+  }
+}

@@ -1,0 +1,183 @@
+{
+  "status": "passed",
+  "demo_id": "demo-stages-1-4-bea162ca1fea",
+  "verified_at": "2026-11-23T13:36:36.269857+00:00",
+  "stage1_foundation": {
+    "validated_bundle_checks": 202,
+    "original_rows": 284807,
+    "broker": {
+      "broker_count": 1,
+      "cluster_id": "mF6vmptwQqSXxVox5BKMow",
+      "topics": {
+        "transactions": {
+          "partitions": 1,
+          "replication_factor": 1
+        },
+        "labels": {
+          "partitions": 1,
+          "replication_factor": 1
+        },
+        "predictions": {
+          "partitions": 1,
+          "replication_factor": 1
+        }
+      }
+    }
+  },
+  "stage2_experiments": {
+    "mlflow_url": "http://127.0.0.1:5000/#/experiments/2/runs?workflowType=machine_learning",
+    "runs": [
+      {
+        "name": "logistic_regression",
+        "run_id": "c8eec4be2f9f48879184fc910dffd1ae",
+        "validation_average_precision": 0.7494628216589062,
+        "p95_pipeline_ms": 5.003565,
+        "selected": true
+      },
+      {
+        "name": "random_forest",
+        "run_id": "9d7ec595a1b94599b908d3ad78be0acd",
+        "validation_average_precision": 0.8004446477971491,
+        "p95_pipeline_ms": 48.94395,
+        "selected": false
+      }
+    ],
+    "holdout": {
+      "rows": 56969,
+      "fraud_count": 97,
+      "threshold": 0.05610253664753913,
+      "average_precision": 0.7473145856693468,
+      "roc_auc": 0.9762265923984843,
+      "precision": 0.65,
+      "recall": 0.8041237113402062,
+      "f1": 0.7188940092165899,
+      "tp": 78,
+      "fp": 42,
+      "fn": 19,
+      "tn": 56830,
+      "alert_rate": 0.0021064087486176693,
+      "false_positives_per_10000": 7.372430620161842
+    }
+  },
+  "stage3_api": {
+    "scoring_url": "http://127.0.0.1:8000/",
+    "model_info": {
+      "algorithm": "logistic_regression",
+      "release_id": "stage2-c8eec4be2f9f",
+      "model_version": "stage2-c8eec4be2f9f",
+      "threshold": 0.05610253664753913,
+      "schema_version": "1",
+      "feature_columns": [
+        "Time",
+        "V1",
+        "V2",
+        "V3",
+        "V4",
+        "V5",
+        "V6",
+        "V7",
+        "V8",
+        "V9",
+        "V10",
+        "V11",
+        "V12",
+        "V13",
+        "V14",
+        "V15",
+        "V16",
+        "V17",
+        "V18",
+        "V19",
+        "V20",
+        "V21",
+        "V22",
+        "V23",
+        "V24",
+        "V25",
+        "V26",
+        "V27",
+        "V28",
+        "Amount"
+      ],
+      "class_mapping": {
+        "legitimate": 0,
+        "fraud": 1
+      },
+      "max_batch_size": 1000
+    },
+    "browser_demo": {
+      "fixture_kind": "synthetic",
+      "rows_scored": 3,
+      "rows_flagged": 1,
+      "flagged_row": 2,
+      "displayed_fraud_score": 0.998346
+    }
+  },
+  "stage4_streaming": {
+    "replay": {
+      "status": "passed",
+      "replay_id": "demo-stages-1-4-bea162ca1fea",
+      "rate": 100.0,
+      "label_first": false,
+      "planned_rows": 21,
+      "submitted_rows": 21,
+      "scenario_counts": {
+        "baseline": 3,
+        "strong_feature_drift": 3,
+        "gradual_drift": 15
+      },
+      "submitted": {
+        "transactions": 21,
+        "labels": 21
+      },
+      "acknowledged": {
+        "transactions": 21,
+        "labels": 21
+      },
+      "delivery_failures": {},
+      "pending_deliveries": 0,
+      "first_delivery_error": null,
+      "elapsed_seconds": 0.9379999999946449
+    },
+    "unique_predictions": 21,
+    "joined_labels": 21,
+    "flagged_predictions": 0,
+    "rejected": 0,
+    "pending_joins": 0,
+    "offsets": {
+      "transactions": {
+        "committed": 46,
+        "high_watermark": 46,
+        "lag": 0
+      },
+      "labels": {
+        "committed": 46,
+        "high_watermark": 46,
+        "lag": 0
+      },
+      "predictions": {
+        "committed": 45,
+        "high_watermark": 45,
+        "lag": 0
+      }
+    },
+    "consumers": [
+      {
+        "status": "ok",
+        "consumer": "scorer",
+        "consumed": 21,
+        "published": 21,
+        "rejected": 0,
+        "committed": 21
+      },
+      {
+        "predictions_inserted": 21,
+        "predictions_duplicate": 0,
+        "labels_inserted": 21,
+        "labels_duplicate": 0,
+        "rejected": 0,
+        "committed": 42
+      }
+    ]
+  }
+}

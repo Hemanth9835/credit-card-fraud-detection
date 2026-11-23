@@ -1,0 +1,93 @@
+{
+  "status": "passed",
+  "verified_at": "2026-11-23T14:38:07.639746+00:00",
+  "first_deployment": {
+    "status": "passed",
+    "action": "deploy",
+    "ports": {
+      "api": 8100,
+      "mlflow": 5100,
+      "kafka": 9094
+    },
+    "current": {
+      "image": "fraud-detection:stage6-a",
+      "image_id": "sha256:5d8a1f5ee9aaf8dbf35afe85bec7de25903f1a73578f7f074919924a0338bd90",
+      "release_dir": "artifacts/releases/stage2-c8eec4be2f9f",
+      "model_version": "stage2-c8eec4be2f9f",
+      "model_sha256": "1d2f1dbc1fc4c920925c218aa0d0cc64bb20e57ae036c8903515822cd5b7fa5a",
+      "threshold": 0.05610253664753913
+    },
+    "previous": null
+  },
+  "second_deployment": {
+    "status": "passed",
+    "action": "deploy",
+    "ports": {
+      "api": 8100,
+      "mlflow": 5100,
+      "kafka": 9094
+    },
+    "current": {
+      "image": "fraud-detection:stage6-b",
+      "image_id": "sha256:e3c4a422ac24b495593de4cc60a9d7387b8648ed220e6cbfd9e306572b2c9a89",
+      "release_dir": "artifacts/releases/stage6-smoke",
+      "model_version": "stage6-smoke",
+      "model_sha256": "81501c0cf4267fd606f46573c588bcdb6d326f3dc6d213269f19052fe9d70081",
+      "threshold": 0.5
+    },
+    "previous": {
+      "image": "fraud-detection:stage6-a",
+      "image_id": "sha256:5d8a1f5ee9aaf8dbf35afe85bec7de25903f1a73578f7f074919924a0338bd90",
+      "release_dir": "artifacts/releases/stage2-c8eec4be2f9f",
+      "model_version": "stage2-c8eec4be2f9f",
+      "model_sha256": "1d2f1dbc1fc4c920925c218aa0d0cc64bb20e57ae036c8903515822cd5b7fa5a",
+      "threshold": 0.05610253664753913
+    }
+  },
+  "rollback": {
+    "status": "passed",
+    "action": "rollback",
+    "ports": {
+      "api": 8100,
+      "mlflow": 5100,
+      "kafka": 9094
+    },
+    "current": {
+      "image": "fraud-detection:stage6-a",
+      "image_id": "sha256:5d8a1f5ee9aaf8dbf35afe85bec7de25903f1a73578f7f074919924a0338bd90",
+      "release_dir": "artifacts/releases/stage2-c8eec4be2f9f",
+      "model_version": "stage2-c8eec4be2f9f",
+      "model_sha256": "1d2f1dbc1fc4c920925c218aa0d0cc64bb20e57ae036c8903515822cd5b7fa5a",
+      "threshold": 0.05610253664753913
+    },
+    "previous": {
+      "image": "fraud-detection:stage6-b",
+      "image_id": "sha256:e3c4a422ac24b495593de4cc60a9d7387b8648ed220e6cbfd9e306572b2c9a89",
+      "release_dir": "artifacts/releases/stage6-smoke",
+      "model_version": "stage6-smoke",
+      "model_sha256": "81501c0cf4267fd606f46573c588bcdb6d326f3dc6d213269f19052fe9d70081",
+      "threshold": 0.5
+    }
+  },
+  "kafka_ci": {
+    "status": "passed",
+    "replay_id": "ci-dbead661ab804f89",
+    "model_version": "stage6-smoke",
+    "joined": 2,
+    "consumer_lag": {
+      "transactions": 0,
+      "labels": 0,
+      "predictions": 0
+    },
+    "label_arrival_orders": 2,
+    "duplicates_ignored": true,
+    "consumer_restart": true,
+    "drift_alerts": {
+      "baseline": false,
+      "strong_feature_drift": true
+    }
+  },
+  "mlflow_run_persisted": "03fe7d6853ca4b1daac30134e357d229",
+  "sqlite_events_persisted": true,
+  "remote_ci": "unverified_no_git_repository"
+}

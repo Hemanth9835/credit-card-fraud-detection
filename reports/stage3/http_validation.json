@@ -1,0 +1,45 @@
+{
+  "status": "passed",
+  "checked_at": "2026-11-23T07:33:21.994962+00:00",
+  "base_url": "http://127.0.0.1:8000",
+  "model_version": "stage2-c8eec4be2f9f",
+  "model_sha256": "1d2f1dbc1fc4c920925c218aa0d0cc64bb20e57ae036c8903515822cd5b7fa5a",
+  "threshold": 0.05610253664753913,
+  "feature_count": 30,
+  "fixture_rows": 24,
+  "max_batch_size": 1000,
+  "monitoring_status": "pending",
+  "checks": [
+    "GET /health reports a healthy process",
+    "GET /ready reports the selected release is loaded",
+    "model info matches the frozen release and configured batch limit",
+    "GET / serves the HTML upload page",
+    "monitoring returns a structured pending state",
+    "single predictions match Stage 2, including reordered feature keys",
+    "batch scores and decisions match every frozen fixture row in order",
+    "batch accepts exactly 1000 transactions"
+  ],
+  "invalid_requests_rejected": [
+    "single rejects extra label",
+    "single rejects extra provenance",
+    "single rejects missing feature",
+    "single rejects string instead of a number",
+    "single rejects boolean instead of a number",
+    "single rejects null instead of a number",
+    "single rejects NaN",
+    "single rejects infinity",
+    "single rejects negative Time",
+    "single rejects negative Amount",
+    "batch rejects empty batch",
+    "batch rejects oversized batch",
+    "batch rejects mixed valid and invalid rows"
+  ],
+  "score_tolerance": 1e-12,
+  "max_absolute_score_difference": 4.440892098500626e-16,
+  "single_prediction_latency_ms": {
+    "scope": "warmed sequential loopback HTTP requests from the same host",
+    "samples": 20,
+    "p50": 8.351599986781366,
+    "p95": 31.085005003842525
+  }
+}

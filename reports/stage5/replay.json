@@ -1,0 +1,60 @@
+{
+  "status": "passed",
+  "replay_id": "stage5-1162500240eb",
+  "rate": 100.0,
+  "label_first": false,
+  "planned_rows": 6001,
+  "submitted_rows": 6001,
+  "scenario_counts": {
+    "baseline": 5001,
+    "strong_feature_drift": 500,
+    "gradual_drift": 500
+  },
+  "submitted": {
+    "transactions": 6001,
+    "labels": 6001
+  },
+  "acknowledged": {
+    "transactions": 6001,
+    "labels": 6001
+  },
+  "delivery_failures": {},
+  "pending_deliveries": 0,
+  "first_delivery_error": null,
+  "elapsed_seconds": 72.9539999999979,
+  "final_offsets": {
+    "transactions": {
+      "committed": 6047,
+      "high_watermark": 6047,
+      "lag": 0
+    },
+    "labels": {
+      "committed": 6047,
+      "high_watermark": 6047,
+      "lag": 0
+    },
+    "predictions": {
+      "committed": 6046,
+      "high_watermark": 6046,
+      "lag": 0
+    }
+  },
+  "consumers": [
+    {
+      "status": "ok",
+      "consumer": "scorer",
+      "consumed": 6001,
+      "published": 6001,
+      "rejected": 0,
+      "committed": 6001
+    },
+    {
+      "predictions_inserted": 6001,
+      "predictions_duplicate": 0,
+      "labels_inserted": 6001,
+      "labels_duplicate": 0,
+      "rejected": 0,
+      "committed": 12002
+    }
+  ]
+}

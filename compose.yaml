@@ -1,0 +1,160 @@
+name: fraud-detection
+
+x-app: &app
+  image: ${APP_IMAGE:-fraud-detection:local}
+  init: true
+
+x-serving-config: &serving-config
+  type: bind
+  source: ${SERVING_CONFIG:-./configs/stage3.toml}
+  target: /app/.runtime/deployment/serving.toml
+  read_only: true
+  bind:
+    create_host_path: false
+
+x-models: &models
+  type: bind
+  source: ./artifacts
+  target: /app/artifacts
+  read_only: true
+
+x-stream-env: &stream-env
+  FRAUD_SERVING_CONFIG: /app/.runtime/deployment/serving.toml
+  FRAUD_KAFKA_BOOTSTRAP: kafka:29092
+  FRAUD_SCORING_URL: http://api:8000
+
+x-stream-state: &stream-state
+  type: bind
+  source: ${STACK_STATE:-./.runtime}/streaming
+  target: /app/.runtime/streaming
+
+x-consumer-health: &consumer-health
+  test: ["CMD", "python", "-c", "import sqlite3; sqlite3.connect('file:.runtime/streaming/events.db?mode=ro', uri=True).execute('SELECT 1 FROM joined_predictions LIMIT 0')"]
+  interval: 5s
+  timeout: 5s
+  retries: 12
+
+services:
+  kafka:
+    image: apache/kafka:4.1.2
+    ports:
+      - "127.0.0.1:${KAFKA_PORT:-9092}:9092"
+    environment:
+      CLUSTER_ID: mF6vmptwQqSXxVox5BKMow
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENERS: HOST://:9092,BROKER://:29092,CONTROLLER://:29093
+      KAFKA_ADVERTISED_LISTENERS: HOST://127.0.0.1:${KAFKA_PORT:-9092},BROKER://kafka:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: HOST:PLAINTEXT,BROKER:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: BROKER
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_NUM_PARTITIONS: 1
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    volumes:
+      - type: bind
+        source: ${STACK_STATE:-./.runtime}/kafka-compose/data
+        target: /var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:29092", "--list"]
+      interval: 10s
+      timeout: 10s
+      retries: 6
+      start_period: 20s
+
+  mlflow:
+    <<: *app
+    command: ["python", "scripts/mlflow_foundation.py", "server", "--host", "0.0.0.0"]
+    environment:
+      MLFLOW_SERVER_ALLOWED_HOSTS: "localhost,localhost:*,127.0.0.1,127.0.0.1:*,mlflow,mlflow:5000"
+      MLFLOW_DISABLE_AGENT_HINT: "true"
+    ports:
+      - "127.0.0.1:${MLFLOW_PORT:-5000}:5000"
+    volumes:
+      - type: bind
+        source: ${STACK_STATE:-./.runtime}/mlflow
+        target: /app/.runtime/mlflow
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:5000/health', timeout=3).close()"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 120s
+
+  api:
+    <<: *app
+    environment:
+      FRAUD_SERVING_CONFIG: /app/.runtime/deployment/serving.toml
+    ports:
+      - "127.0.0.1:${API_PORT:-8000}:8000"
+    volumes:
+      - *serving-config
+      - *models
+      - type: bind
+        source: ${STACK_STATE:-./.runtime}/monitoring
+        target: /app/.runtime/monitoring
+        read_only: true
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/ready', timeout=3).close()"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  topics:
+    <<: *app
+    command: ["python", "-m", "fraud_detection.stream_kafka"]
+    environment: *stream-env
+    depends_on:
+      kafka:
+        condition: service_healthy
+    volumes:
+      - *serving-config
+      - *models
+
+  scorer:
+    <<: *app
+    command: ["python", "-m", "fraud_detection.scoring_consumer"]
+    environment: *stream-env
+    depends_on:
+      topics:
+        condition: service_completed_successfully
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    volumes:
+      - *serving-config
+      - *models
+      - *stream-state
+    healthcheck: *consumer-health
+
+  monitor:
+    <<: *app
+    command: ["python", "-m", "fraud_detection.monitoring_consumer"]
+    environment:
+      <<: *stream-env
+      FRAUD_MLFLOW_URL: http://mlflow:5000
+    depends_on:
+      topics:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    volumes:
+      - *serving-config
+      - *models
+      - *stream-state
+      - type: bind
+        source: ./data/creditcard_synthetic_v1
+        target: /app/data/creditcard_synthetic_v1
+        read_only: true
+      - type: bind
+        source: ${STACK_STATE:-./.runtime}/monitoring
+        target: /app/.runtime/monitoring
+      - type: bind
+        source: ${STACK_STATE:-./.runtime}/reports
+        target: /app/reports
+    healthcheck: *consumer-health

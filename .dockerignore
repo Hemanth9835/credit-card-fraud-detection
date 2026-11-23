@@ -1,0 +1,13 @@
+**
+!.python-version
+!pyproject.toml
+!uv.lock
+!src/
+!src/fraud_detection/
+!src/fraud_detection/**
+!configs/
+!configs/*.toml
+!scripts/
+!scripts/mlflow_foundation.py
+**/__pycache__/
+**/*.pyc

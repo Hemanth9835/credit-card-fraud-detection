@@ -1,0 +1,18 @@
+{
+  "status": "passed",
+  "verified_at": "2026-11-23T06:47:02.799461+00:00",
+  "verification": "existing_run",
+  "tracking_uri": "http://127.0.0.1:5000",
+  "mlflow_version": "3.18.0",
+  "experiment": "foundation-smoke",
+  "run_id": "fc5157d7b57b40b5aff4ab99edb50ad0",
+  "run_url": "http://127.0.0.1:5000/#/experiments/1/runs/fc5157d7b57b40b5aff4ab99edb50ad0",
+  "params": {
+    "stage": "foundation"
+  },
+  "metrics": {
+    "connectivity": 1.0
+  },
+  "artifact_uri": "mlflow-artifacts:/1/fc5157d7b57b40b5aff4ab99edb50ad0/artifacts/stage1_smoke.json",
+  "artifact_sha256": "b0015cdf91e35e819722a6c41d7c4c864c00f23c7a74dd9edf930eb1d5d31ae1"
+}
