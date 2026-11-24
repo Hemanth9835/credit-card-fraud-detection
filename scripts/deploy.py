@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from time import monotonic, sleep
 from urllib.request import ProxyHandler, build_opener
 from uuid import uuid4
 
@@ -35,6 +36,22 @@ def model_pair(image, release):
         "image": image, "image_id": image_id(image), "release_dir": release.relative_to(ROOT).as_posix(),
         "model_version": metadata["model_version"], "model_sha256": digest, "threshold": metadata["threshold"],
     }
+
+
+def wait_for_kafka(args, state_dir):
+    env = dict(os.environ, STACK_STATE=str(state_dir), KAFKA_PORT=str(args.kafka_port))
+    compose = ["docker", "compose", "-p", args.project]
+    subprocess.run([*compose, "up", "-d", "--no-build", "--pull", "never", "kafka"], cwd=ROOT, env=env, check=True)
+    container = output(*compose, "ps", "--all", "--quiet", "kafka", env=env)
+    print("Waiting for Kafka to open its saved logs and accept requests.", flush=True)
+    deadline = monotonic() + 600
+    while True:
+        status, health = output("docker", "inspect", "--format", "{{.State.Status}} {{.State.Health.Status}}", container).split()
+        if status == "running" and health == "healthy":
+            return
+        if status != "running" or monotonic() >= deadline:
+            raise RuntimeError(f"Kafka did not become ready ({status}, {health}). Inspect its Compose logs.")
+        sleep(5)
 
 
 def start_pair(args, state_dir, pair):
@@ -99,6 +116,7 @@ def main():
         target = previous.get("previous")
         if target is None:
             parser.error("No previous image and model pair is recorded for this project")
+    wait_for_kafka(args, state_dir)
     try:
         start_pair(args, state_dir, target)
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError):

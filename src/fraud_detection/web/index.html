@@ -152,8 +152,8 @@
     const $ = (id) => document.getElementById(id);
     const fileInput = $("csv-file");
     const scoreButton = $("score-button");
-    const fileSizeLimit = 2 * 1024 * 1024;
     const numeric = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+    const resultColumns = ["fraud_score", "decision", "threshold", "model_version", "request_id"];
     const state = { model: null, input: null, results: null, selection: 0 };
     const count = (value) => new Intl.NumberFormat().format(value);
 
@@ -163,12 +163,13 @@
       status.dataset.error = String(error);
     }
 
-    function parseCsv(text, maxRows) {
-      const rows = [];
+    async function* parseCsv(file) {
+      const reader = file.stream().pipeThrough(new TextDecoderStream()).getReader();
       let row = [];
       let field = "";
       let quoted = false;
       let afterQuote = false;
+      let skipLineFeed = false;
 
       function finishField() {
         row.push(field.trim());
@@ -176,45 +177,52 @@
         afterQuote = false;
       }
 
-      function finishRow() {
-        finishField();
-        if (row.length > 1 || row[0] !== "") rows.push(row);
-        row = [];
-        if (rows.length > maxRows + 1) throw new Error(`The limit is ${count(maxRows)} transactions per CSV.`);
-      }
-
-      for (let index = text.charCodeAt(0) === 0xfeff ? 1 : 0; index < text.length; index += 1) {
-        const character = text[index];
-        if (quoted) {
-          if (character !== '"') field += character;
-          else if (text[index + 1] === '"') {
-            field += '"';
-            index += 1;
-          } else {
-            quoted = false;
-            afterQuote = true;
+      try {
+        while (true) {
+          const { value: text, done } = await reader.read();
+          if (done) break;
+          for (const character of text) {
+            if (skipLineFeed) {
+              skipLineFeed = false;
+              if (character === "\n") continue;
+            }
+            if (quoted) {
+              if (character === '"') {
+                quoted = false;
+                afterQuote = true;
+              } else {
+                field += character;
+              }
+            } else if (afterQuote && character === '"') {
+              field += '"';
+              quoted = true;
+              afterQuote = false;
+            } else if (character === ",") {
+              finishField();
+            } else if (character === "\r" || character === "\n") {
+              finishField();
+              if (row.length > 1 || row[0] !== "") yield row;
+              row = [];
+              skipLineFeed = character === "\r";
+            } else if (character === '"' && field === "" && !afterQuote) {
+              quoted = true;
+            } else if (afterQuote || character === '"') {
+              throw new Error("The CSV contains an incorrectly quoted field.");
+            } else {
+              field += character;
+            }
           }
-        } else if (character === ",") {
-          finishField();
-        } else if (character === "\r" || character === "\n") {
-          finishRow();
-          if (character === "\r" && text[index + 1] === "\n") index += 1;
-        } else if (character === '"' && field === "" && !afterQuote) {
-          quoted = true;
-        } else if (afterQuote || character === '"') {
-          throw new Error("The CSV contains an incorrectly quoted field.");
-        } else {
-          field += character;
         }
+        if (quoted) throw new Error("The CSV has an unterminated quoted field.");
+        finishField();
+        if (row.length > 1 || row[0] !== "") yield row;
+      } finally {
+        await reader.cancel().catch(() => {});
+        reader.releaseLock();
       }
-      if (quoted) throw new Error("The CSV has an unterminated quoted field.");
-      finishRow();
-      if (rows.length < 2) throw new Error("The CSV needs a header and at least one transaction.");
-      return rows;
     }
 
-    function prepareCsv(text, model) {
-      const [headers, ...rows] = parseCsv(text, model.max_batch_size);
+    function headerColumns(headers, model) {
       const columns = new Map(headers.map((name, index) => [name, index]));
       if (columns.size !== headers.length) throw new Error("The CSV contains duplicate column names.");
       const expected = new Set(model.feature_columns);
@@ -222,27 +230,42 @@
       if (missing.length) throw new Error(`Missing required columns (${missing.join(", ")}).`);
       const unexpected = headers.filter((name) => name !== "Class" && !expected.has(name));
       if (unexpected.length) throw new Error(`Unrecognized CSV columns (${unexpected.join(", ")}).`);
+      return columns;
+    }
 
-      const transactions = rows.map((row, index) => {
-        const rowNumber = index + 2;
-        if (row.length !== headers.length) throw new Error(`CSV row ${rowNumber} has the wrong number of columns.`);
-        const label = row[columns.get("Class")];
-        if (label !== undefined && (!numeric.test(label) || ![0, 1].includes(Number(label)))) {
-          throw new Error(`Class in CSV row ${rowNumber} must be 0 or 1.`);
+    function transactionFromRow(row, columns, features, rowNumber) {
+      if (row.length !== columns.size) throw new Error(`CSV row ${rowNumber} has the wrong number of columns.`);
+      const label = row[columns.get("Class")];
+      if (label !== undefined && (!numeric.test(label) || ![0, 1].includes(Number(label)))) {
+        throw new Error(`Class in CSV row ${rowNumber} must be 0 or 1.`);
+      }
+      return Object.fromEntries(features.map((name) => {
+        const raw = row[columns.get(name)];
+        const value = Number(raw);
+        if (!numeric.test(raw) || !Number.isFinite(value)) {
+          throw new Error(`${name} in CSV row ${rowNumber} must be a finite number.`);
         }
-        return Object.fromEntries(model.feature_columns.map((name) => {
-          const raw = row[columns.get(name)];
-          const value = Number(raw);
-          if (!numeric.test(raw) || !Number.isFinite(value)) {
-            throw new Error(`${name} in CSV row ${rowNumber} must be a finite number.`);
-          }
-          if ((name === "Time" || name === "Amount") && value < 0) {
-            throw new Error(`${name} in CSV row ${rowNumber} must be nonnegative.`);
-          }
-          return [name, value];
-        }));
-      });
-      return { headers, rows, columns, transactions };
+        if ((name === "Time" || name === "Amount") && value < 0) {
+          throw new Error(`${name} in CSV row ${rowNumber} must be nonnegative.`);
+        }
+        return [name, value];
+      }));
+    }
+
+    async function prepareCsv(file, model, selection) {
+      let input;
+      for await (const row of parseCsv(file)) {
+        if (selection !== state.selection) return;
+        if (!input) {
+          input = { file, headers: row, columns: headerColumns(row, model), sample: [], rowCount: 0 };
+          continue;
+        }
+        transactionFromRow(row, input.columns, model.feature_columns, input.rowCount + 2);
+        input.rowCount += 1;
+        if (input.sample.length < 3) input.sample.push(row);
+      }
+      if (!input?.rowCount) throw new Error("The CSV needs a header and at least one transaction.");
+      return input;
     }
 
     function cells(values) {
@@ -257,11 +280,10 @@
     }
 
     function showPreview(input) {
-      const { columns, rows } = input;
+      const { columns, sample, rowCount } = input;
       const labeled = columns.has("Class");
-      const sample = rows.slice(0, 3);
       $("preview-class").hidden = !labeled;
-      $("preview-label").textContent = `Previewing ${count(sample.length)} of ${count(rows.length)} transactions`;
+      $("preview-label").textContent = `Previewing ${count(sample.length)} of ${count(rowCount)} transactions`;
       $("preview-rows").replaceChildren(...sample.map((row, index) => cells([
         index + 1, row[columns.get("Time")], row[columns.get("Amount")],
         ...(labeled ? [row[columns.get("Class")]] : []),
@@ -283,8 +305,7 @@
       }
       setUploadStatus("Reading CSV…");
       try {
-        if (file.size > fileSizeLimit) throw new Error("Choose a CSV file of 2 MB or smaller.");
-        const input = prepareCsv(await file.text(), state.model);
+        const input = await prepareCsv(file, state.model, selection);
         if (selection !== state.selection) return;
         state.input = input;
         showPreview(input);
@@ -304,11 +325,9 @@
       return typeof detail === "string" ? detail : "The prediction service could not score this CSV.";
     }
 
-    function renderResults(results) {
-      const flagged = results.filter((row) => row.decision === 1).length;
-      const sample = results.slice(0, 20);
-      $("results-summary").textContent = `${count(results.length)} scored · ${count(flagged)} flagged${sample.length < results.length ? ` · Showing the first ${count(sample.length)}` : ""}`;
-      $("results-identity").textContent = `Model ${results[0].model_version} · Fraud threshold ${results[0].threshold}`;
+    function renderResults({ sample, scored, flagged }) {
+      $("results-summary").textContent = `${count(scored)} scored · ${count(flagged)} flagged${sample.length < scored ? ` · Showing the first ${count(sample.length)}` : ""}`;
+      $("results-identity").textContent = `Model ${sample[0].model_version} · Fraud threshold ${sample[0].threshold}`;
       $("result-rows").replaceChildren(...sample.map((result, index) => {
         const decision = document.createElement("span");
         decision.className = result.decision === 1 ? "decision flagged" : "decision";
@@ -322,25 +341,70 @@
       $("results").hidden = false;
     }
 
+    async function scoreCsv(input, model) {
+      const parts = [csvLine([...input.headers, ...resultColumns])];
+      const sample = [];
+      let scored = 0;
+      let flagged = 0;
+      let rows = [];
+      let transactions = [];
+
+      async function scoreBatch() {
+        const response = await fetch("/predict-batch", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ transactions }),
+        });
+        const payload = await response.json();
+        if (!response.ok) throw new Error(predictionError(payload.detail));
+        if (!Array.isArray(payload.results) || payload.results.length !== rows.length) {
+          throw new Error("The prediction service returned an unexpected number of results.");
+        }
+        for (const result of payload.results) {
+          if (result.model_version !== model.model_version || result.threshold !== model.threshold) {
+            throw new Error("The scoring model changed. Reload this page and try again.");
+          }
+          if (sample.length < 20) sample.push(result);
+          if (result.decision === 1) flagged += 1;
+        }
+        const content = rows.map((row, index) => csvLine([
+          ...row, ...resultColumns.map((key) => payload.results[index][key]),
+        ])).join("");
+        parts.push(new Blob([content]));
+        scored += rows.length;
+        rows = [];
+        transactions = [];
+        setUploadStatus(`Scored ${count(scored)} of ${count(input.rowCount)} transactions…`);
+      }
+
+      let header = true;
+      for await (const row of parseCsv(input.file)) {
+        if (header) {
+          if (row.length !== input.headers.length || row.some((name, index) => name !== input.headers[index])) {
+            throw new Error("The CSV changed. Select the file again before scoring.");
+          }
+          header = false;
+          continue;
+        }
+        transactions.push(transactionFromRow(row, input.columns, model.feature_columns, scored + rows.length + 2));
+        rows.push(row);
+        if (rows.length === model.max_batch_size) await scoreBatch();
+      }
+      if (rows.length) await scoreBatch();
+      if (scored !== input.rowCount) throw new Error("The CSV changed. Select the file again before scoring.");
+      return { sample, scored, flagged, download: new Blob(parts, { type: "text/csv;charset=utf-8" }) };
+    }
+
     $("upload-form").addEventListener("submit", async (event) => {
       event.preventDefault();
       if (!state.input || scoreButton.disabled) return;
       fileInput.disabled = true;
       scoreButton.disabled = true;
+      state.results = null;
       $("results").hidden = true;
       setUploadStatus("Scoring transactions…");
       try {
-        const response = await fetch("/predict-batch", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ transactions: state.input.transactions }),
-        });
-        const payload = await response.json();
-        if (!response.ok) throw new Error(predictionError(payload.detail));
-        if (!Array.isArray(payload.results) || payload.results.length !== state.input.transactions.length) {
-          throw new Error("The prediction service returned an unexpected number of results.");
-        }
-        state.results = payload.results;
+        state.results = await scoreCsv(state.input, state.model);
         renderResults(state.results);
         setUploadStatus("Scoring complete. Results are below.");
       } catch (error) {
@@ -356,15 +420,13 @@
       return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
     }
 
+    function csvLine(row) {
+      return row.map(csvCell).join(",") + "\r\n";
+    }
+
     $("download-button").addEventListener("click", () => {
-      if (!state.results || !state.input) return;
-      const added = ["fraud_score", "decision", "threshold", "model_version", "request_id"];
-      const records = [
-        [...state.input.headers, ...added],
-        ...state.input.rows.map((row, index) => [...row, ...added.map((key) => state.results[index][key])]),
-      ];
-      const content = records.map((row) => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
-      const url = URL.createObjectURL(new Blob([content], { type: "text/csv;charset=utf-8" }));
+      if (!state.results) return;
+      const url = URL.createObjectURL(state.results.download);
       const anchor = document.createElement("a");
       anchor.href = url;
       anchor.download = "scored-transactions.csv";
@@ -388,7 +450,7 @@
         $("model-message").hidden = true;
         $("model-status").textContent = "Model ready";
         $("model-status").dataset.status = "ready";
-        $("batch-limit").textContent = `Up to ${count(state.model.max_batch_size)} transactions · 2 MB per file`;
+        $("batch-limit").textContent = `Scoring runs in batches of up to ${count(state.model.max_batch_size)} transactions.`;
         $("batch-limit").hidden = false;
         fileInput.disabled = false;
       } catch {

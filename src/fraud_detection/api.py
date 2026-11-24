@@ -70,6 +70,8 @@ class ServingConfig:
     model_sha256: str
     max_batch_size: int
     monitoring_snapshot: Path
+    trace_tracking_uri: str | None
+    trace_experiment_id: str | None
 
 
 def _read_config(project_root: Path, config_path: Path) -> ServingConfig:
@@ -80,7 +82,13 @@ def _read_config(project_root: Path, config_path: Path) -> ServingConfig:
         return path
 
     with workspace_path(config_path).open("rb") as stream:
-        values = tomllib.load(stream)["serving"]
+        config = tomllib.load(stream)
+    values = config["serving"]
+    tracing = config.get("tracing", {})
+    trace_uri = os.environ.get("FRAUD_TRACE_TRACKING_URI", tracing.get("tracking_uri"))
+    experiment_id = os.environ.get("FRAUD_TRACE_EXPERIMENT_ID", tracing.get("experiment_id"))
+    if experiment_id and (not trace_uri or not re.fullmatch(r"[0-9]+", experiment_id)):
+        raise ValueError("Tracing requires a tracking URI and an existing MLflow experiment ID")
     model_version = values["model_version"]
     checksum = values["model_sha256"]
     limit = values["max_batch_size"]
@@ -96,6 +104,8 @@ def _read_config(project_root: Path, config_path: Path) -> ServingConfig:
         model_sha256=checksum,
         max_batch_size=limit,
         monitoring_snapshot=workspace_path(values["monitoring_snapshot"]),
+        trace_tracking_uri=trace_uri,
+        trace_experiment_id=experiment_id,
     )
 
 
@@ -106,11 +116,35 @@ def _require_bundle(request: Request) -> dict:
     return bundle
 
 
-def _predict(bundle: dict, transactions: list[BaseModel]) -> list[Prediction]:
+def _score_with_trace(bundle: dict, frame: pd.DataFrame, destination):
+    if destination is None:
+        return score_bundle(bundle, frame)
+
+    import mlflow
+
+    with mlflow.start_span(
+        name="fraud.score", span_type="TASK", trace_destination=destination,
+        attributes={"model_version": bundle["model_version"]},
+    ) as span:
+        span.set_inputs({"transaction_count": len(frame)})
+        try:
+            scores, decisions = score_bundle(bundle, frame)
+        except Exception as exc:
+            # Keep exception details out of the trace since they may contain input data.
+            failure = exc
+            span.set_status("ERROR")
+        else:
+            span.set_outputs({"scored_count": len(scores)})
+            return scores, decisions
+    raise failure
+
+
+def _predict(request: Request, transactions: list[BaseModel]) -> list[Prediction]:
+    bundle = _require_bundle(request)
     records = [record.model_dump() for record in transactions]
     frame = pd.DataFrame.from_records(records, columns=FEATURE_COLUMNS)
     try:
-        scores, decisions = score_bundle(bundle, frame)
+        scores, decisions = _score_with_trace(bundle, frame, request.app.state.trace_destination)
     except ValueError as exc:
         raise HTTPException(
             status_code=422,
@@ -160,6 +194,13 @@ def create_app(project_root: Path | None = None, config_path: Path | None = None
     @asynccontextmanager
     async def lifespan(application: FastAPI):
         application.state.bundle = None
+        application.state.trace_destination = None
+        if settings.trace_experiment_id:
+            import mlflow
+            from mlflow.entities.trace_location import MlflowExperimentLocation
+
+            mlflow.set_tracking_uri(settings.trace_tracking_uri)
+            application.state.trace_destination = MlflowExperimentLocation(experiment_id=settings.trace_experiment_id)
         try:
             if file_sha256(settings.release_dir / "model.pkl") != settings.model_sha256:
                 raise ValueError("Configured model.pkl SHA-256 differs from the deployed file")
@@ -169,8 +210,12 @@ def create_app(project_root: Path | None = None, config_path: Path | None = None
             application.state.bundle = bundle
         except Exception:
             LOGGER.exception("Failed to load the configured fraud model release")
-        yield
-        application.state.bundle = None
+        try:
+            yield
+        finally:
+            application.state.bundle = None
+            if application.state.trace_destination is not None:
+                mlflow.flush_trace_async_logging()
 
     application = FastAPI(title="Credit Card Fraud Detection", lifespan=lifespan)
 
@@ -200,11 +245,11 @@ def create_app(project_root: Path | None = None, config_path: Path | None = None
 
     @application.post("/predict")
     def predict(transaction: Transaction, request: Request) -> Prediction:
-        return _predict(_require_bundle(request), [transaction])[0]
+        return _predict(request, [transaction])[0]
 
     @application.post("/predict-batch")
     def predict_batch(payload: BatchInput, request: Request) -> BatchPrediction:
-        return BatchPrediction(request_id=uuid4().hex, results=_predict(_require_bundle(request), payload.transactions))
+        return BatchPrediction(request_id=uuid4().hex, results=_predict(request, payload.transactions))
 
     @application.get("/monitoring/latest")
     def latest_monitoring() -> MonitoringSummary:

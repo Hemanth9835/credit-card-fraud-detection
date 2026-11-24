@@ -21,7 +21,7 @@ docker pull apache/kafka:4.1.2
 docker build -t fraud-detection:stage7-batch --build-arg RELEASE_VERSION=stage7-batch .
 ```
 
-Deploy the image and selected model. The command waits for services, confirms the active release and scores one Kafka transaction as a connectivity check.
+Deploy the image and selected model. The command waits for Kafka to recover its saved logs before starting the dependent services. It confirms the active release and scores one Kafka transaction as a connectivity check. A cold start after a full replay can take several minutes.
 
 ```powershell
 & $python -B scripts/deploy.py deploy --image fraud-detection:stage7-batch --release artifacts/releases/stage2-c8eec4be2f9f
@@ -78,7 +78,7 @@ In MLflow, open `stage5-replay-monitoring` and filter for the replay ID. Compare
 
 ## Walk through the demo
 
-1. Show the frozen model and threshold in the model details on the scoring page. Upload a small CSV of no more than 1,000 rows, score it, and download the results.
+1. Show the frozen model and threshold in the model details on the scoring page. Select a CSV, score it, and download the results. The page reads larger CSVs incrementally, sends up to 1,000 rows per scoring request, and returns one file in the original row order.
 2. Trace a Kafka transaction from replay through the API score to its separate label join. Show the reconciled totals and drained offsets.
 3. Refresh the scoring page's monitoring table, then open the scenario runs in MLflow. Show the saved report for all twelve windows and the complete-scenario comparison.
 4. Explain how CI checks startup and Kafka integration and how the deployment script identifies an exact image and model pair. [Project checklist](docs/PROJECT_CHECKLIST.md)
@@ -86,6 +86,21 @@ In MLflow, open `stage5-replay-monitoring` and filter for the replay ID. Compare
 The original training tracker is separate from the demo tracker. With the original MLflow state present, start it in another terminal with `& ./.venv/Scripts/python.exe -B scripts/mlflow_foundation.py server` and open [the training tracker](http://127.0.0.1:5000/).
 
 The Stage 7 evidence includes the [reconciled counts](reports/stage7/reconciliation.json), [scenario and window report](reports/stage7/monitoring.json), and [demo verification](reports/stage7/demo.json).
+
+## Trace scoring requests
+
+The host API uses [the serving config](configs/stage3.toml) to send scoring traces to existing MLflow experiment `2`. Open the **Traces** tab and look for `fraud.score`. Each span records the model version, row counts, timing, and status. [MLflow experiment 2](http://127.0.0.1:5100/#/experiments/2/overview?workflowType=genai)
+
+To run the Compose demo with tracing and on-demand MLflow jobs, build and deploy this image from the project root. The API reaches the tracker at `http://mlflow:5000` inside Compose. The host browser uses port `5100`.
+
+```powershell
+$env:FRAUD_TRACE_EXPERIMENT_ID = '2'
+$env:MLFLOW_SERVER_ENABLE_JOB_EXECUTION = 'true'
+docker build -t fraud-detection:stage7-jobs --build-arg RELEASE_VERSION=stage7-jobs .
+if ($LASTEXITCODE -ne 0) { throw 'Demo image build failed.' }
+& $python -B scripts/deploy.py deploy --image fraud-detection:stage7-jobs --release artifacts/releases/stage2-c8eec4be2f9f
+if ($LASTEXITCODE -ne 0) { throw 'Demo deployment failed.' }
+```
 
 ## Roll back
 

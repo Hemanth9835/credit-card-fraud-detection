@@ -41,7 +41,7 @@ def serve(port, state_dir, host=HOST):
     artifacts = state_dir / "artifacts"
     artifacts.mkdir(parents=True, exist_ok=True)
     database_uri = f"sqlite:///{(state_dir / 'tracking.db').as_posix()}"
-    os.environ["MLFLOW_SERVER_ENABLE_JOB_EXECUTION"] = "false"
+    os.environ.setdefault("MLFLOW_SERVER_ENABLE_JOB_EXECUTION", "false")
     cli.main(
         [
             "server",

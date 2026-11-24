@@ -125,6 +125,8 @@ Run the HTTP validation in a second terminal.
 & ./.venv/Scripts/python.exe -B scripts/check_stage3.py --base-url http://127.0.0.1:8000
 ```
 
+The CSV page now reads files incrementally and submits up to the model's configured batch size per request. It assembles one scored download with the original columns and row order. The updated page logic scored the 11.9 MB, 20,000-row synthetic baseline against the live FastAPI server in 20 requests. The download preserved every source row and label. Chunk-boundary parsing and a simulated model change between batches also passed validation.
+
 ## Stage 4 Kafka streaming (hours 7–12)
 
 ### Changes
@@ -213,6 +215,14 @@ The per-record commits caused a backlog on Docker Desktop. The workers resumed f
 | Gradual drift | 0.2180 | Yes | 53.70% | 82.86% | 0.7321 | 0.270% |
 
 Each synthetic scenario had 35 frauds with full label coverage and four 5,000-row windows. Strong drift increased both recall and false alerts, while gradual drift left recall unchanged and also increased false alerts. The dashboard served the latest ten windows. The walkthrough verified lineage from the original data and training runs through FastAPI predictions and all three MLflow monitoring runs and their artifacts. [Monitoring report](../reports/stage7/monitoring.json) · [Demo evidence](../reports/stage7/demo.json) · [Demo commands](../README.md)
+
+### MLflow scoring traces
+
+Installed the project-local MLflow trace instrumentation skill and added a `fraud.score` span used by both scoring endpoints. It records model version, counts, duration and status. One synthetic `/predict` request produced trace `tr-940e52cc0be3630f535979b0303a328b`, retrieved from existing experiment `2` with one successful span and count-only inputs and outputs. All six unit tests passed. [Tracing setup](../README.md#trace-scoring-requests)
+
+The live Compose demo deployed `fraud-detection:stage7-traced` with the same model. The startup script now waits for Kafka to recover saved logs before starting dependent services, and the Kafka topic probe has a 30-second timeout. The deployment smoke test passed. Replay `demo-3be49d66b7c9` scored and joined 21 transactions with zero rejections or final lag. The three-row CSV sample flagged one row, and its `fraud.score` trace `tr-dc0c10121310a078e92d790b35385b79` was verified in experiment `2`. The saved Stage 7 monitoring snapshot matched its pre-deployment checksum. [Demo commands](../README.md#trace-scoring-requests)
+
+The MLflow launcher now honors `MLFLOW_SERVER_ENABLE_JOB_EXECUTION`. The local Compose demo opts in to on-demand jobs using MLflow's single-server executor. A local response-length scorer completed on the existing experiment `2` demo trace as job `cf43ac09-1288-4cde-b944-356cdbccc639`. The check used the saved synthetic trace and made no provider call. [Startup commands](../README.md#trace-scoring-requests)
 
 ## Stage 8 Buffer and handover (hours 21–24)
 
