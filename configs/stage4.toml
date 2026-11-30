@@ -1,0 +1,8 @@
+[stream]
+api_base_url = "http://127.0.0.1:8000"
+scorer_group = "fraud-stage4-scorer-v1"
+monitor_group = "fraud-stage4-monitor-v1"
+db_path = ".runtime/streaming/events.db"
+rate = 100.0
+kafka_timeout = 20.0
+api_timeout = 5.0

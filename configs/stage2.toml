@@ -1,0 +1,19 @@
+[experiment]
+name = "stage2-real-model-selection"
+seed = 20261123
+fit_timeout_seconds = 300
+total_fit_seconds = 900
+cpu_threads = 1
+
+[selection]
+min_recall = 0.75
+min_precision = 0.50
+max_pipeline_p95_ms = 25.0
+average_precision_near_tie = 0.01
+
+[benchmark]
+warmup = 10
+samples = 100
+
+[release]
+parity_rows = 24

@@ -1,0 +1,10 @@
+[serving]
+release_dir = "artifacts/releases/stage2-c8eec4be2f9f"
+model_version = "stage2-c8eec4be2f9f"
+model_sha256 = "1d2f1dbc1fc4c920925c218aa0d0cc64bb20e57ae036c8903515822cd5b7fa5a"
+max_batch_size = 1000
+monitoring_snapshot = ".runtime/monitoring/latest.json"
+
+[tracing]
+tracking_uri = "http://127.0.0.1:5100"
+experiment_id = "2"

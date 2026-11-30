@@ -1,0 +1,16 @@
+[data]
+source_csv = "data/creditcard.csv"
+bundle_dir = "data/creditcard_synthetic_v1"
+validation_fraction = 0.2
+split_seed = 20261123
+split_manifest = "reports/stage1/development_split.csv"
+validation_report = "reports/stage1/data_validation.json"
+
+[mlflow]
+port = 5000
+state_dir = ".runtime/mlflow"
+report_path = "reports/stage1/mlflow.json"
+
+[kafka]
+bootstrap_servers = "127.0.0.1:9092"
+report_path = "reports/stage1/kafka.json"
